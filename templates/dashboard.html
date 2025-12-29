@@ -1,0 +1,251 @@
+{% extends "base.html" %}
+
+{% block content %}
+<!-- Statistics Cards -->
+<div class="stats-grid" id="stats-grid">
+    <div class="stat-card">
+        <h3>Total Log Entries</h3>
+        <div class="value" id="total-entries">-</div>
+    </div>
+    <div class="stat-card error">
+        <h3>Active Errors</h3>
+        <div class="value" id="active-errors">-</div>
+    </div>
+    <div class="stat-card warning">
+        <h3>Errors (24h)</h3>
+        <div class="value" id="errors-24h">-</div>
+    </div>
+    <div class="stat-card warning">
+        <h3>Warnings (24h)</h3>
+        <div class="value" id="warnings-24h">-</div>
+    </div>
+    <div class="stat-card">
+        <h3>Recent Alerts</h3>
+        <div class="value" id="recent-alerts">-</div>
+    </div>
+</div>
+
+<!-- Errors by Day Chart -->
+<div class="chart-container">
+    <h2>Errors by Day (Last 7 Days)</h2>
+    <canvas id="errorsChart"></canvas>
+</div>
+
+<!-- Top Error Patterns -->
+<div class="chart-container">
+    <h2>Top Error Patterns</h2>
+    <div id="top-errors-container">
+        <div class="loading">Loading...</div>
+    </div>
+</div>
+
+<!-- Recent Alerts -->
+<div class="table-container">
+    <h2 style="margin-bottom: 1rem;">Recent Alerts</h2>
+    <div id="alerts-container">
+        <div class="loading">Loading...</div>
+    </div>
+</div>
+
+<!-- Search -->
+<div class="search-box">
+    <h2 style="margin-bottom: 1rem;">Search Logs</h2>
+    <input type="text" id="search-query" placeholder="Search message...">
+    <select id="search-level">
+        <option value="">All Levels</option>
+        <option value="ERROR">ERROR</option>
+        <option value="WARNING">WARNING</option>
+        <option value="CRITICAL">CRITICAL</option>
+        <option value="INFO">INFO</option>
+    </select>
+    <button onclick="searchLogs()">Search</button>
+</div>
+
+<div class="table-container" id="search-results" style="display: none;">
+    <h2 style="margin-bottom: 1rem;">Search Results</h2>
+    <div id="search-results-container">
+        <div class="loading">No results</div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let errorsChart = null;
+
+    // Load initial data
+    async function loadStats() {
+        try {
+            const response = await fetch('/api/stats');
+            const data = await response.json();
+            
+            if (data.success) {
+                document.getElementById('total-entries').textContent = data.stats.total_entries.toLocaleString();
+                document.getElementById('active-errors').textContent = data.stats.active_errors;
+                document.getElementById('errors-24h').textContent = data.stats.errors_24h;
+                document.getElementById('warnings-24h').textContent = data.stats.warnings_24h;
+                document.getElementById('recent-alerts').textContent = data.stats.recent_alerts;
+            }
+        } catch (error) {
+            console.error('Error loading stats:', error);
+        }
+    }
+
+    async function loadErrorsChart() {
+        try {
+            const response = await fetch('/api/errors-by-day');
+            const data = await response.json();
+            
+            if (data.success && errorsChart) {
+                errorsChart.data = data.data;
+                errorsChart.update();
+            } else if (data.success) {
+                const ctx = document.getElementById('errorsChart').getContext('2d');
+                errorsChart = new Chart(ctx, {
+                    type: 'bar',
+                    data: data.data,
+                    options: {
+                        responsive: true,
+                        scales: {
+                            y: {
+                                beginAtZero: true
+                            }
+                        }
+                    }
+                });
+            }
+        } catch (error) {
+            console.error('Error loading chart:', error);
+        }
+    }
+
+    async function loadTopErrors() {
+        try {
+            const response = await fetch('/api/top-errors?limit=10');
+            const data = await response.json();
+            
+            if (data.success) {
+                const container = document.getElementById('top-errors-container');
+                if (data.data.length === 0) {
+                    container.innerHTML = '<p style="color: #6b7280;">No errors found</p>';
+                } else {
+                    let html = '<table><thead><tr><th>Pattern</th><th>Count</th><th>First Seen</th><th>Last Seen</th></tr></thead><tbody>';
+                    data.data.forEach(error => {
+                        html += `<tr>
+                            <td><code style="font-size: 0.875rem;">${escapeHtml(error.error_pattern.substring(0, 80))}${error.error_pattern.length > 80 ? '...' : ''}</code></td>
+                            <td><span class="badge error">${error.count}</span></td>
+                            <td>${error.first_seen}</td>
+                            <td>${error.last_seen}</td>
+                        </tr>`;
+                    });
+                    html += '</tbody></table>';
+                    container.innerHTML = html;
+                }
+            }
+        } catch (error) {
+            console.error('Error loading top errors:', error);
+        }
+    }
+
+    async function loadRecentAlerts() {
+        try {
+            const response = await fetch('/api/recent-alerts?hours=24');
+            const data = await response.json();
+            
+            if (data.success) {
+                const container = document.getElementById('alerts-container');
+                if (data.data.length === 0) {
+                    container.innerHTML = '<p style="color: #6b7280;">No alerts in the last 24 hours</p>';
+                } else {
+                    let html = '<table><thead><tr><th>Time</th><th>Type</th><th>Level</th><th>Count</th><th>Channel</th></tr></thead><tbody>';
+                    data.data.forEach(alert => {
+                        html += `<tr>
+                            <td>${alert.sent_at}</td>
+                            <td><span class="badge ${alert.alert_type}">${alert.alert_type.toUpperCase()}</span></td>
+                            <td><span class="badge ${alert.level.toLowerCase()}">${alert.level}</span></td>
+                            <td>${alert.count}</td>
+                            <td>${alert.channel || 'N/A'}</td>
+                        </tr>`;
+                    });
+                    html += '</tbody></table>';
+                    container.innerHTML = html;
+                }
+            }
+        } catch (error) {
+            console.error('Error loading alerts:', error);
+        }
+    }
+
+    async function searchLogs() {
+        const query = document.getElementById('search-query').value;
+        const level = document.getElementById('search-level').value;
+        
+        if (!query && !level) {
+            alert('Please enter a search query or select a level');
+            return;
+        }
+        
+        try {
+            const params = new URLSearchParams();
+            if (query) params.append('q', query);
+            if (level) params.append('level', level);
+            
+            const response = await fetch(`/api/search?${params}`);
+            const data = await response.json();
+            
+            if (data.success) {
+                const container = document.getElementById('search-results-container');
+                const resultsDiv = document.getElementById('search-results');
+                resultsDiv.style.display = 'block';
+                
+                if (data.data.length === 0) {
+                    container.innerHTML = '<p style="color: #6b7280;">No results found</p>';
+                } else {
+                    let html = `<p style="margin-bottom: 1rem; color: #6b7280;">Found ${data.count} results</p>`;
+                    html += '<table><thead><tr><th>Timestamp</th><th>Level</th><th>Message</th><th>Source</th></tr></thead><tbody>';
+                    data.data.forEach(entry => {
+                        html += `<tr>
+                            <td>${entry.timestamp}</td>
+                            <td><span class="badge ${entry.level.toLowerCase()}">${entry.level}</span></td>
+                            <td><code style="font-size: 0.875rem;">${escapeHtml(entry.message.substring(0, 100))}${entry.message.length > 100 ? '...' : ''}</code></td>
+                            <td>${entry.source_file || 'N/A'}</td>
+                        </tr>`;
+                    });
+                    html += '</tbody></table>';
+                    container.innerHTML = html;
+                }
+            }
+        } catch (error) {
+            console.error('Error searching logs:', error);
+        }
+    }
+
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    // Load all data on page load
+    loadStats();
+    loadErrorsChart();
+    loadTopErrors();
+    loadRecentAlerts();
+
+    // Refresh every 30 seconds
+    setInterval(() => {
+        loadStats();
+        loadErrorsChart();
+        loadTopErrors();
+        loadRecentAlerts();
+    }, 30000);
+
+    // Allow Enter key to trigger search
+    document.getElementById('search-query').addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') {
+            searchLogs();
+        }
+    });
+</script>
+{% endblock %}
+

@@ -1,0 +1,45 @@
+{
+  "log_files": [
+    "logs/app.log"
+  ],
+  "error_keywords": ["ERROR", "CRITICAL", "FAILED", "FATAL"],
+  "warning_keywords": ["WARN", "WARNING"],
+  "http_error_codes": [500, 502, 503, 504, 403, 404],
+  "thresholds": {
+    "error": 5,
+    "warning": 10
+  },
+  "time_window_minutes": 5,
+  "alerts": {
+    "email": {
+      "enabled": false,
+      "smtp_server": "smtp.gmail.com",
+      "smtp_port": 587,
+      "smtp_username": "your_email@gmail.com",
+      "smtp_password": "your_app_password",
+      "from_email": "your_email@gmail.com",
+      "to_emails": ["team@example.com"]
+    },
+    "slack": {
+      "enabled": false,
+      "webhook_url": "https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
+    }
+  },
+  "rate_limiting": {
+    "enabled": true,
+    "max_alerts_per_hour": 10,
+    "cooldown_minutes": 15
+  },
+  "database": {
+    "path": "data/log_monitor.db"
+  },
+  "scan_interval_minutes": 5,
+  "dashboard": {
+    "enabled": true,
+    "host": "0.0.0.0",
+    "port": 5000,
+    "username": "admin",
+    "password": "admin"
+  }
+}
+
